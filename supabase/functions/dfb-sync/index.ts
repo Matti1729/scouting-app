@@ -161,12 +161,15 @@ const playerKey = (name: string, vorname: string) => `${normName(name)}|${normNa
 type KaderChanges = { added: string[]; removed: string[]; toKader: string[]; toAbruf: string[] }
 
 /** Kader-Änderung eines anstehenden Lehrgangs/Turniers als Telegram-Text */
-function kaderChangeText(age: string, title: string, c: KaderChanges): string | null {
+function kaderChangeText(age: string, title: string, c: KaderChanges, src?: string): string | null {
   const esc = (x: string) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const block = (head: string, list: string[]) => list.length ? `\n<b>${head}</b>\n${list.map((n) => `• ${esc(n)}`).join('\n')}` : ''
   const body = block('Neu im Kader', c.added) + block('Nicht mehr dabei', c.removed)
     + block('Von Abruf in den Kader', c.toKader) + block('Jetzt auf Abruf', c.toAbruf)
-  return body ? `🇩🇪 <b>${age} Kader geändert</b>\n${esc(title)}${body}` : null
+  // Link zur Kaderliste (Matti 2026-12-17): PDF direkt, sonst die Team-Seite des Jahrgangs auf dfb.de
+  const url = src && /^https:\/\/assets\.dfb\.de\//.test(src) ? src : `https://www.dfb.de/maenner/nationalmannschaften/u-${age.replace(/\D/g, '')}/team`
+  const link = `\n\n👉 <a href="${url.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">Zur Kaderliste</a>`
+  return body ? `🇩🇪 <b>${age} Kader geändert</b>\n${esc(title)}${body}${link}` : null
 }
 
 /** Hinweis an Matti (Telegram, wie sync-own-matches) */
@@ -635,7 +638,7 @@ serve(async (req) => {
                 // geändert -> Matti informieren; erste Zuordnung ist keine Änderung, gleiche Quelle nur 1x
                 const soon = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
                 if (ex?.kader_hash && (t.end || t.start) >= today && t.start <= soon && !notifiedSources.has(src.url)) {
-                  const text = kaderChangeText(`U${age}`, src.title, r.changes)
+                  const text = kaderChangeText(`U${age}`, src.title, r.changes, src.url)
                   if (text) { notifiedSources.add(src.url); kaderNotices.push(text) }
                 }
                 stats.lineups.inserted += r.inserted
