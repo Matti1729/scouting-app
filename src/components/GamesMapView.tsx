@@ -183,16 +183,21 @@ const MAP_HTML =
   + `if(d.type==='kmh-games'){lastFeatures=d.features||[];var s=map.getSource('games');if(s)s.setData({type:'FeatureCollection',features:lastFeatures});var h=map.getSource('ghl');if(h)h.setData({type:'FeatureCollection',features:[]});}`
   + `if(d.type==='kmh-hover'){var h2=map.getSource('ghl');if(!h2)return;var hit=null;if(d.key)for(var i=0;i<lastFeatures.length;i++){var kk=lastFeatures[i].properties.keys||[];if(kk.indexOf(d.key)>-1){hit=lastFeatures[i];break;}}h2.setData({type:'FeatureCollection',features:hit?[hit]:[]});}`
   + `});`
+  // Sichtbarer Ausschnitt an die App melden (Filter "Nur Kartenausschnitt")
+  + `function sendBounds(){var b=map.getBounds();parent.postMessage({type:'kmh-bounds',b:[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]},'*');}`
+  + `map.on('moveend',sendBounds);sendBounds();`
   + `parent.postMessage('kmh-map-ready','*');`
   + `});`
   + `</script></body></html>`;
 
-export function GamesMapView({ features, hoverKey, onOpen }: { features: GameMapFeature[]; hoverKey?: string | null; onOpen?: (key: string) => void }) {
+export function GamesMapView({ features, hoverKey, onOpen, onBounds }: { features: GameMapFeature[]; hoverKey?: string | null; onOpen?: (key: string) => void; onBounds?: (b: [number, number, number, number]) => void }) {
   const iframeRef = useRef<any>(null);
   const urlRef = useRef<string | null>(null);
   const [mapReady, setMapReady] = useState(0);
   const onOpenRef = useRef(onOpen);
   onOpenRef.current = onOpen;
+  const onBoundsRef = useRef(onBounds);
+  onBoundsRef.current = onBounds;
 
   // Karte meldet sich per postMessage, danach Marker pushen
   useEffect(() => {
@@ -201,6 +206,7 @@ export function GamesMapView({ features, hoverKey, onOpen }: { features: GameMap
       if (e?.data === 'kmh-map-ready') setMapReady((x) => x + 1);
       // Zeile im Karten-Popup angeklickt -> Spiel öffnen
       if (e?.data?.type === 'kmh-open' && e.source === iframeRef.current?.contentWindow) onOpenRef.current?.(String(e.data.key));
+      if (e?.data?.type === 'kmh-bounds' && e.source === iframeRef.current?.contentWindow && Array.isArray(e.data.b)) onBoundsRef.current?.(e.data.b);
     };
     window.addEventListener('message', h);
     return () => window.removeEventListener('message', h);

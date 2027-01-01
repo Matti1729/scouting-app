@@ -731,6 +731,15 @@ export function MatchListScreen({ navigation, route }: any) {
   const [viewTab, setViewTab] = useState<'anstehend' | 'meine' | 'archiv'>('anstehend');
   const showArchive = viewTab !== 'anstehend'; // eigene-Spiele-Pool (Meine/Archiv) statt Umgebungs-Pool
   const showMap = viewTab !== 'archiv'; // Karte bei Anstehend UND Meine Spiele (Archiv: nur Liste)
+  // "Nur Kartenausschnitt": Liste zeigt nur Spiele, deren Punkt im sichtbaren Kartenbereich liegt
+  const [mapBounds, setMapBounds] = useState<[number, number, number, number] | null>(null);
+  const [onlyInView, setOnlyInView] = useState<boolean>(() => {
+    try { return Platform.OS === 'web' && window.localStorage.getItem('scouting_only_in_view') === '1'; } catch { return false; }
+  });
+  const toggleOnlyInView = () => setOnlyInView((v) => {
+    try { if (Platform.OS === 'web') window.localStorage.setItem('scouting_only_in_view', v ? '0' : '1'); } catch {}
+    return !v;
+  });
 
   // Aktionsmenü (mobile "..." Menü)
   const [actionMenuVisible, setActionMenuVisible] = useState(false);
@@ -2464,17 +2473,33 @@ export function MatchListScreen({ navigation, route }: any) {
     });
     return getSortedMatches(filtered);
   }, [matches, areaMatches, ownUrls, searchQuery, jahrgangFilter, artFilter, dateFilter, viewTab, sortField, sortDirection, clubLogoMap]);
+  // Koordinaten je Spiel wie auf der Karte (eigene Spiele übernehmen sie vom gleichen Umgebungs-Spiel)
+  const areaCoordsByUrl = useMemo(() => {
+    const m = new Map<string, { lat: number; lng: number }>();
+    for (const a of areaMatches) if (a.fussballDeUrl && a.lat != null && a.lng != null) m.set(a.fussballDeUrl, { lat: a.lat, lng: a.lng });
+    return m;
+  }, [areaMatches]);
+  const viewActive = showMap && onlyInView && !!mapBounds;
+  const listMatches = useMemo(() => {
+    if (!viewActive || !mapBounds) return filteredMatches;
+    const [w, so, e, n] = mapBounds;
+    return filteredMatches.filter((m) => {
+      const c = m.lat != null && m.lng != null ? { lat: m.lat, lng: m.lng } : (m.fussballDeUrl ? areaCoordsByUrl.get(m.fussballDeUrl) : undefined);
+      return !!c && c.lat >= so && c.lat <= n && c.lng >= w && c.lng <= e;
+    });
+  }, [filteredMatches, viewActive, mapBounds, areaCoordsByUrl]);
+  const listCountLabel = viewActive ? `${listMatches.length} im Kartenausschnitt` : String(filteredMatches.length);
   // Zurück auf die erste Portion, wenn sich Filter/Tab/Sortierung ändern
   // (nicht bei jeder Neuberechnung der Liste, sonst springt sie beim Nachladen zurück)
-  const listResetKey = [viewTab, searchQuery, jahrgangFilter.join(','), artFilter.join(','), dateFilter, sortField, sortDirection, filteredMatches.length].join('|');
+  const listResetKey = [viewTab, searchQuery, jahrgangFilter.join(','), artFilter.join(','), dateFilter, sortField, sortDirection, listMatches.length].join('|');
   useEffect(() => { setListVisibleCount(LIST_PAGE); }, [listResetKey]);
-  const listData = useMemo(() => filteredMatches.slice(0, listVisibleCount), [filteredMatches, listVisibleCount]);
+  const listData = useMemo(() => listMatches.slice(0, listVisibleCount), [listMatches, listVisibleCount]);
   // Spiele-Liste (Desktop + Mobile): im Web als einfacher ScrollView mit
   // portionsweisem Nachladen (die FlatList-Virtualisierung misst dort die
   // Zeilen nicht und blieb bei 10 Zeilen stehen); nativ als FlatList.
   // "Meine Spiele": Kalender-Leiste über der Liste (Kästchen je Spiel, Auswahl oder alle als .ics)
-  const calendarBar = viewTab === 'meine' && filteredMatches.length > 0 ? (() => {
-    const visibleIds = filteredMatches.map((m) => m.id);
+  const calendarBar = viewTab === 'meine' && listMatches.length > 0 ? (() => {
+    const visibleIds = listMatches.map((m) => m.id);
     const selCount = visibleIds.filter((id) => selectedMatches.includes(id)).length;
     const allSel = selCount === visibleIds.length;
     return (
@@ -2508,7 +2533,7 @@ export function MatchListScreen({ navigation, route }: any) {
     const empty = (
       <View style={styles.emptyState}>
         <Text style={[styles.emptyText, { color: RETRO.textMuted }]}>
-          {viewTab === 'archiv' ? 'Keine archivierten Spiele' : 'Keine Spiele gefunden'}
+          {viewTab === 'archiv' ? 'Keine archivierten Spiele' : viewActive ? 'Keine Spiele im Kartenausschnitt' : 'Keine Spiele gefunden'}
         </Text>
       </View>
     );
@@ -2516,7 +2541,7 @@ export function MatchListScreen({ navigation, route }: any) {
       return (
         <ScrollView
           style={style}
-          onScroll={(e) => handleListScroll(e, filteredMatches.length)}
+          onScroll={(e) => handleListScroll(e, listMatches.length)}
           scrollEventThrottle={100}
         >
           {calendarBar}
@@ -2533,7 +2558,7 @@ export function MatchListScreen({ navigation, route }: any) {
         keyExtractor={(item) => item.id}
         renderItem={renderGameRow}
         initialNumToRender={LIST_PAGE}
-        onEndReached={() => setListVisibleCount((c) => Math.min(c + LIST_PAGE, filteredMatches.length))}
+        onEndReached={() => setListVisibleCount((c) => Math.min(c + LIST_PAGE, listMatches.length))}
         onEndReachedThreshold={1}
         ListHeaderComponent={calendarBar}
         ListEmptyComponent={empty}
@@ -3166,7 +3191,7 @@ export function MatchListScreen({ navigation, route }: any) {
                 fontSize: 11, fontWeight: '700', fontFamily: MONO, letterSpacing: 1.5,
                 color: mobileView === 'liste' ? '#ffffff' : RETRO.text,
               }}>
-                {`${viewTab === 'archiv' ? 'ARCHIV' : viewTab === 'meine' ? 'MEINE SPIELE' : 'SPIELE'} (${filteredMatches.length})`}
+                {`${viewTab === 'archiv' ? 'ARCHIV' : viewTab === 'meine' ? 'MEINE SPIELE' : 'SPIELE'} (${listCountLabel})`}
               </Text>
             </TouchableOpacity>
             {showMap && (
@@ -3754,7 +3779,7 @@ export function MatchListScreen({ navigation, route }: any) {
             <View style={[HARD_SHADOW, { flex: 1, backgroundColor: RETRO.panel }]}>
               <View style={RETRO_CHIP as any}>
                 <Text style={RETRO_CHIP_TEXT}>
-                  {`${viewTab === 'archiv' ? 'ARCHIV' : viewTab === 'meine' ? 'MEINE SPIELE' : 'SPIELE'} (${filteredMatches.length})`}
+                  {`${viewTab === 'archiv' ? 'ARCHIV' : viewTab === 'meine' ? 'MEINE SPIELE' : 'SPIELE'} (${listCountLabel})`}
                 </Text>
               </View>
               {renderGamesList({ marginTop: 12, flex: 1, minHeight: 0 })}
@@ -3768,7 +3793,18 @@ export function MatchListScreen({ navigation, route }: any) {
                   <Text style={RETRO_CHIP_TEXT}>KARTE</Text>
                 </View>
                 <View style={{ flex: 1, overflow: 'hidden' }}>
-                  <GamesMapView features={mapFeatures} hoverKey={hoveredMapKey} onOpen={openMapMatch} />
+                  <GamesMapView features={mapFeatures} hoverKey={hoveredMapKey} onOpen={openMapMatch} onBounds={setMapBounds} />
+                  <TouchableOpacity
+                    onPress={toggleOnlyInView}
+                    activeOpacity={0.8}
+                    style={[RETRO_BTN, HARD_SHADOW, {
+                      position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 6,
+                      paddingVertical: 5, paddingHorizontal: 8, backgroundColor: onlyInView ? RETRO.faceSelected : RETRO.white,
+                    }]}
+                  >
+                    <SelectBox checked={onlyInView} />
+                    <Text style={{ fontSize: 11, fontWeight: onlyInView ? '700' : '600', color: RETRO.text }}>Nur Kartenausschnitt</Text>
+                  </TouchableOpacity>
                   <MapLegend showHorizon={viewTab === 'anstehend'} />
                 </View>
               </View>
@@ -3784,7 +3820,18 @@ export function MatchListScreen({ navigation, route }: any) {
             </View>
           ) : (
             <View style={[HARD_SHADOW_LG, { flex: 1, overflow: 'hidden' }]}>
-              <GamesMapView features={mapFeatures} hoverKey={hoveredMapKey} onOpen={openMapMatch} />
+              <GamesMapView features={mapFeatures} hoverKey={hoveredMapKey} onOpen={openMapMatch} onBounds={setMapBounds} />
+                  <TouchableOpacity
+                    onPress={toggleOnlyInView}
+                    activeOpacity={0.8}
+                    style={[RETRO_BTN, HARD_SHADOW, {
+                      position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 6,
+                      paddingVertical: 5, paddingHorizontal: 8, backgroundColor: onlyInView ? RETRO.faceSelected : RETRO.white,
+                    }]}
+                  >
+                    <SelectBox checked={onlyInView} />
+                    <Text style={{ fontSize: 11, fontWeight: onlyInView ? '700' : '600', color: RETRO.text }}>Nur Kartenausschnitt</Text>
+                  </TouchableOpacity>
               <MapLegend showHorizon={viewTab === 'anstehend'} />
             </View>
           )}
