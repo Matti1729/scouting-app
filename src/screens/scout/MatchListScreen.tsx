@@ -2493,7 +2493,10 @@ export function MatchListScreen({ navigation, route }: any) {
       return !!c && c.lat >= so && c.lat <= n && c.lng >= w && c.lng <= e;
     });
   }, [filteredMatches, viewActive, mapBounds, areaCoordsByUrl]);
-  const listCountLabel = viewActive ? `${listMatches.length} im Kartenausschnitt` : String(filteredMatches.length);
+  const noPointCount = useMemo(() => viewActive ? filteredMatches.filter((m) => !(m.lat != null && m.lng != null) && !(m.fussballDeUrl && areaCoordsByUrl.get(m.fussballDeUrl))).length : 0, [viewActive, filteredMatches, areaCoordsByUrl]);
+  const listCountLabel = viewActive
+    ? `${listMatches.length} im Kartenausschnitt${noPointCount ? `, ${noPointCount} ohne Kartenpunkt` : ''}`
+    : String(filteredMatches.length);
   // Zurück auf die erste Portion, wenn sich Filter/Tab/Sortierung ändern
   // (nicht bei jeder Neuberechnung der Liste, sonst springt sie beim Nachladen zurück)
   const listResetKey = [viewTab, searchQuery, jahrgangFilter.join(','), artFilter.join(','), dateFilter, sortField, sortDirection, listMatches.length].join('|');
@@ -3537,9 +3540,6 @@ export function MatchListScreen({ navigation, route }: any) {
                 {areaDetail.isTournament ? (
                   <>
                     {areaDetail.addressRough ? infoRow('Halle', 'noch nicht veröffentlicht') : null}
-                    {infoRow('NLZ', areaDetail.nlzAll && areaDetail.nlzAll.length ? (
-                      <Text style={{ fontSize: 13, fontWeight: '600', flex: 1, textAlign: 'right', color: RETRO.text }}>{areaDetail.nlzAll.join(', ')}</Text>
-                    ) : '—')}
                     {areaDetail.teams && areaDetail.teams.length ? (
                       <>
                         {infoRow('Teilnehmer', (

@@ -37,6 +37,25 @@ export interface AreaGame {
   venue_address: string | null;
 }
 
+// Supabase liefert höchstens 1000 Zeilen je Abfrage: anstehende Spiele seitenweise laden
+// (vorher kamen nur die ersten 1000 von über 2500 Spielen an, spätere Wochen fehlten)
+async function loadAllAreaGames(today: string): Promise<{ data: AreaGame[] | null; error: any }> {
+  const all: AreaGame[] = [];
+  for (let from = 0; from < 10000; from += 1000) {
+    const { data, error } = await supabase
+      .from('area_games')
+      .select('league_key, match_key, kickoff_date, kickoff_time, home_name, away_name, home_team_id, away_team_id, wettbewerb, game_url, lat, lng, venue, venue_address')
+      .gte('kickoff_date', today)
+      .order('kickoff_date')
+      .order('match_key')
+      .range(from, from + 999);
+    if (error) return { data: all.length ? all : null, error };
+    all.push(...((data as AreaGame[]) || []));
+    if (!data || data.length < 1000) break;
+  }
+  return { data: all, error: null };
+}
+
 /** Aktivierte Ligen, Vereine (für Spielstätten-Fallback) + anstehende Spiele laden */
 export async function loadAreaData(): Promise<{ leagues: AreaLeague[]; clubs: AreaClub[]; games: AreaGame[] }> {
   const today = new Date().toISOString().slice(0, 10);
@@ -50,12 +69,7 @@ export async function loadAreaData(): Promise<{ leagues: AreaLeague[]; clubs: Ar
       .from('area_clubs')
       .select('league_key, name, fussballde_team_id, venue, venue_address, lat, lng')
       .limit(3000),
-    supabase
-      .from('area_games')
-      .select('league_key, match_key, kickoff_date, kickoff_time, home_name, away_name, home_team_id, away_team_id, wettbewerb, game_url, lat, lng, venue, venue_address')
-      .gte('kickoff_date', today)
-      .order('kickoff_date')
-      .limit(2000),
+    loadAllAreaGames(today),
   ]);
   if (leaguesRes.error) console.error('area_leagues laden fehlgeschlagen:', leaguesRes.error);
   if (clubsRes.error) console.error('area_clubs laden fehlgeschlagen:', clubsRes.error);
