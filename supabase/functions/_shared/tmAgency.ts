@@ -1,7 +1,7 @@
 // Berater (Agentur) zu einem Transfermarkt-Spieler.
 // Seit ca. 17.11.2026 liefert tmapi nur noch attributes.consultantAgencyId statt des Objekts consultantAgency
-// (Name, Link). 0 = kein Berater, 96 = „ohne Berater“ (keine eigene Seite), 1207 = Familienangehörige. Den Namen zur Nummer kennen wir aus unseren
-// eigenen Daten (berater_players.agent_url / berater_changes enden auf /berater/<Nummer>).
+// (Name, Link). 0 = kein Berater, 96 = „ohne Berater“ (keine eigene Seite), 1207 = Familienangehörige. Den Namen zur Nummer
+// liefert das feste Verzeichnis tm_agencies (Nummer -> Name).
 
 export const NO_AGENT = 'kein Beratereintrag'
 
@@ -29,25 +29,30 @@ export function agencyIdOf(p: any): string | null {
   return id && !NO_AGENT_IDS.has(id) ? id : null
 }
 
-/** Namen für Agentur-Nummern aus der Datenbank holen (mit Zwischenspeicher). */
+/** Namen für Agentur-Nummern aus dem festen Verzeichnis tm_agencies holen (mit Zwischenspeicher).
+ *  Bis 01.01.2027 kam der Name vom zuletzt aktualisierten Spieler mit derselben Nummer. Ein einzelner
+ *  falscher Eintrag hat sich so auf alle Spieler der Agentur verbreitet (2793 EMG Mundial hieß bei
+ *  35 Spielern „MK Sport Consulting“). Deshalb wird NIE mehr aus Spielerzeilen abgeschrieben:
+ *  steht die Nummer nicht im Verzeichnis, heißt sie „Agentur (TM <Nr>)“, bis der Name eingetragen ist. */
 export async function resolveAgencyNames(supabase: any, ids: string[]): Promise<void> {
+  const open: string[] = []
   for (const id of [...new Set(ids)]) {
     if (nameCache.has(id)) continue
     if (SPECIAL_AGENCIES[id]) { nameCache.set(id, { name: SPECIAL_AGENCIES[id], url: null }); continue }
-    let hit: { name: string; url: string | null } | null = null
-    const { data: bp } = await supabase.from('berater_players')
-      .select('current_agent_name, agent_url').like('agent_url', `%/berater/${id}`)
-      .neq('current_agent_name', NO_AGENT).not('current_agent_name', 'like', 'Agentur (TM %')
-      .order('agent_updated_at', { ascending: false }).limit(1)
-    if (bp?.[0]?.current_agent_name) hit = { name: bp[0].current_agent_name, url: bp[0].agent_url }
-    if (!hit) {
-      const { data: ch } = await supabase.from('berater_changes')
-        .select('previous_agent_name, previous_agent_url').like('previous_agent_url', `%/berater/${id}`)
-        .order('created_at', { ascending: false }).limit(1)
-      if (ch?.[0]?.previous_agent_name) hit = { name: ch[0].previous_agent_name, url: ch[0].previous_agent_url }
+    open.push(id)
+  }
+  for (let i = 0; i < open.length; i += 200) {
+    const part = open.slice(i, i + 200)
+    const { data, error } = await supabase.from('tm_agencies').select('agency_id, name, url').in('agency_id', part)
+    // Verzeichnis nicht lesbar: lieber abbrechen als tausende Spieler auf „Agentur (TM …)“ umzuschreiben
+    if (error) throw new Error(`Agenturverzeichnis nicht lesbar: ${error.message}`)
+    const found = new Map((data || []).map((r: any) => [String(r.agency_id), r]))
+    for (const id of part) {
+      const hit: any = found.get(id)
+      const url = hit?.url || `https://www.transfermarkt.de/-/beraterfirma/berater/${id}`
+      // Unbekannte Agentur: Nummer zeigen, Link führt trotzdem zur Beraterseite
+      nameCache.set(id, { name: hit?.name || `Agentur (TM ${id})`, url })
     }
-    // Unbekannte Agentur: Nummer zeigen, Link führt trotzdem zur Beraterseite
-    nameCache.set(id, hit || { name: `Agentur (TM ${id})`, url: `https://www.transfermarkt.de/-/beraterfirma/berater/${id}` })
   }
 }
 

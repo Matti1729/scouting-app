@@ -893,6 +893,9 @@ async function cleanupVereinslose(supabase: ReturnType<typeof createClient>, bat
       player_name: agentInfo.fullName || player.player_name,
       current_agent_name: agentInfo.agentName,
       current_agent_company: agentInfo.agentCompany,
+      // Link immer zusammen mit dem Namen schreiben. Hier fehlte er bis 01.01.2027: Name neu, Link alt,
+      // und der falsche Name wanderte über die Nummer im Link zu allen Spielern der alten Agentur.
+      agent_url: agentInfo.agentUrl,
         market_value: agentInfo.marketValue,
       contract_until: agentInfo.contractUntil || player.contract_until,
       position: agentInfo.position || player.position,
