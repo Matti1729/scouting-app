@@ -392,9 +392,9 @@ const MapLegend = ({ showHorizon }: { showHorizon: boolean }) => (
     }]}
   >
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-      {([['herren', 'Herren'], ['jugend', 'Junioren'], ['dfb', 'DFB-Termin']] as const).map(([k, label]) => (
+      {([['herren', 'Herren', MAP_COLOR.herren], ['jugend', 'Junioren', MAP_COLOR.jugend], ['dfb', 'DFB-Termin', MAP_COLOR.dfb], ['turnier', 'Hallenturnier', TOURNAMENT_COLOR]] as const).map(([k, label, color]) => (
         <View key={k} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: MAP_COLOR[k], borderWidth: 1, borderColor: '#ffffff' }} />
+          <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color, borderWidth: 1, borderColor: '#ffffff' }} />
           <Text style={{ fontSize: 10, fontFamily: MONO, color: RETRO.text }}>{label}</Text>
         </View>
       ))}
