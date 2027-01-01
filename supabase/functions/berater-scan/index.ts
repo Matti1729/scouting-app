@@ -125,6 +125,7 @@ interface AgentInfo {
   agentName: string | null
   agentCompany: string | null
   agentUrl: string | null
+  agentTmId: string | null  // Transfermarkt-Nummer der Agentur; '0' = kein Berater, null = unbekannt
   birthDate: string | null
   isRetired: boolean
   currentClubId: string | null  // Transfermarkt-Vereinsnummer, null bei vereinslos/Karriereende
@@ -212,7 +213,7 @@ const POSITION_GROUPS: Record<string, string> = {
 }
 
 const NO_DATA: AgentInfo = {
-  fullName: null, agentName: null, agentCompany: null, agentUrl: null, birthDate: null,
+  fullName: null, agentName: null, agentCompany: null, agentUrl: null, agentTmId: null, birthDate: null,
   isRetired: false, currentClubId: null, marketValue: null, contractUntil: null, position: null,
 }
 
@@ -257,6 +258,7 @@ function toAgentInfo(p: any): AgentInfo {
     agentName: hasAgencyField ? ag.name : null,
     agentCompany: ag.agencyId ? ag.name : null,
     agentUrl: ag.url,
+    agentTmId: hasAgencyField ? (ag.agencyId ?? '0') : null,
     birthDate: dob ? `${dob[3]}.${dob[2]}.${dob[1]}` : null,
     isRetired: clubId === CLUB_KARRIEREENDE,
     currentClubId: clubId && clubId !== CLUB_VEREINSLOS && clubId !== CLUB_KARRIEREENDE ? clubId : null,
@@ -350,7 +352,7 @@ function normalizeAgentName(name: string | null | undefined): string | null {
 async function resolveHiddenU16Agent(
   supabase: any,
   tmPlayerId: string
-): Promise<{ name: string; company: string; url: string | null } | null> {
+): Promise<{ name: string; company: string; url: string | null; id: string } | null> {
   try {
     const r = await fetch(`https://tmapi.transfermarkt.technology/player/${tmPlayerId}?locale=de`, {
       headers: { 'User-Agent': getRandomUserAgent(), Accept: 'application/json' },
@@ -361,7 +363,7 @@ async function resolveHiddenU16Agent(
     if (!id) return null
     await resolveAgencyNames(supabase, [id])
     const ag = agencyOf(j?.data)
-    return { name: ag.name, company: ag.name, url: ag.url }
+    return { name: ag.name, company: ag.name, url: ag.url, id }
   } catch {
     return null
   }
@@ -403,6 +405,50 @@ function sameAgencyId(oldUrl: string | null, newUrl: string | null): boolean {
   const idOld = oldUrl?.match(/\/berater\/(\d+)/)?.[1]
   const idNew = newUrl?.match(/\/berater\/(\d+)/)?.[1]
   return !!idOld && !!idNew && idOld === idNew
+}
+
+/** Hat der Spieler die Agentur gewechselt? Maßgeblich ist die Transfermarkt-Nummer (agent_tm_id),
+ *  der Name ist nur Anzeige. Nur wo noch keine Nummer gespeichert ist, gilt der alte Namensvergleich. */
+function agencyChanged(existing: any, info: AgentInfo): boolean {
+  // U16-Platzhalter: wir erfahren nur den schon vorhandenen Berater, kein Wechsel
+  if (/spieler unter 16/i.test(existing.current_agent_name || '')) return false
+  if (existing.agent_tm_id != null && info.agentTmId != null) return String(existing.agent_tm_id) !== info.agentTmId
+  return agentsAreDifferent(existing.current_agent_name, info.agentName) && !sameAgencyId(existing.agent_url, info.agentUrl)
+}
+
+/** Beraterwechsel eines vereinslosen Spielers prüfen und festhalten (Verlauf + Glocke), wie im Vereins-Scan.
+ *  Bis 01.01.2027 wurde hier nur der Name überschrieben, ohne Eintrag im Verlauf.
+ *  'pending' = Berater scheint weg, wird erst beim nächsten Scan bestätigt (nichts überschreiben). */
+async function recordVereinslosChange(supabase: any, player: any, info: AgentInfo, now: string): Promise<'none' | 'pending' | 'changed'> {
+  if (!player.agent_updated_at || !agencyChanged(player, info)) return 'none'
+  const oldHadRealAgent = !!normalizeAgentName(player.current_agent_name)
+  const newHasNoAgent = !normalizeAgentName(info.agentName)
+  if (oldHadRealAgent && newHasNoAgent && !player.pending_agent_removal) {
+    await supabase.from('berater_players').update({ pending_agent_removal: now, last_scanned_at: now, updated_at: now }).eq('id', player.id)
+    return 'pending'
+  }
+  let club: any = null
+  if (player.club_id) {
+    const { data } = await supabase.from('berater_clubs').select('club_name, league_id').eq('id', player.club_id).maybeSingle()
+    club = data
+  }
+  console.log(`CHANGE DETECTED (vereinslos) for ${player.player_name}: "${player.current_agent_name}" → "${info.agentName}"`)
+  await supabase.from('berater_changes').insert({
+    player_id: player.id,
+    previous_agent_name: player.current_agent_name,
+    previous_agent_company: player.current_agent_company,
+    previous_agent_url: player.agent_url || null,
+    new_agent_name: info.agentName,
+    new_agent_company: info.agentCompany,
+    new_agent_url: info.agentUrl || null,
+    player_name: player.player_name,
+    club_name: 'Vereinslos',
+    league_id: club?.league_id || null,
+    birth_date: info.birthDate || player.birth_date,
+    tm_profile_url: player.tm_profile_url,
+  })
+  await fireAgentAlert(supabase, player.id, player.player_name, player.current_agent_name, info.agentName)
+  return 'changed'
 }
 
 // ============================================================================
@@ -611,8 +657,7 @@ async function scanClub(supabase: ReturnType<typeof createClient>, clubId: strin
       // Prüfe auf Beraterwechsel (nur wenn vorher schon gescannt)
       if (
         wasAlreadyScanned &&
-        agentsAreDifferent(existingPlayer.current_agent_name, agentInfo.agentName) &&
-        !sameAgencyId(existingPlayer.agent_url, agentInfo.agentUrl)
+        agencyChanged(existingPlayer, agentInfo)
       ) {
         const oldHadRealAgent = !!normalizeAgentName(existingPlayer.current_agent_name)
         const newHasNoAgent = !normalizeAgentName(agentInfo.agentName)
@@ -678,8 +723,7 @@ async function scanClub(supabase: ReturnType<typeof createClient>, clubId: strin
       // Spieler updaten (inkl. club_id falls Vereinswechsel)
       const agentChanged =
         wasAlreadyScanned &&
-        agentsAreDifferent(existingPlayer.current_agent_name, agentInfo.agentName) &&
-        !sameAgencyId(existingPlayer.agent_url, agentInfo.agentUrl)
+        agencyChanged(existingPlayer, agentInfo)
       const updateData: Record<string, any> = {
         club_id: clubId,
         player_name: agentInfo.fullName || sp.name,
@@ -689,6 +733,7 @@ async function scanClub(supabase: ReturnType<typeof createClient>, clubId: strin
         current_agent_name: agentInfo.agentName,
         current_agent_company: agentInfo.agentCompany,
         agent_url: agentInfo.agentUrl,
+        agent_tm_id: agentInfo.agentTmId,
         market_value: agentInfo.marketValue,
         contract_until: agentInfo.contractUntil || existingPlayer.contract_until,
         has_agent: hasAgent,
@@ -721,6 +766,7 @@ async function scanClub(supabase: ReturnType<typeof createClient>, clubId: strin
           current_agent_name: agentInfo.agentName,
           current_agent_company: agentInfo.agentCompany,
         agent_url: agentInfo.agentUrl,
+        agent_tm_id: agentInfo.agentTmId,
         market_value: agentInfo.marketValue,
           contract_until: agentInfo.contractUntil,
           has_agent: hasAgent,
@@ -790,7 +836,7 @@ async function cleanupVereinslose(supabase: ReturnType<typeof createClient>, bat
   // Vereinslose Spieler laden (älteste zuerst, die am längsten nicht gescannt wurden)
   const { data: vereinslose, error } = await supabase
     .from('berater_players')
-    .select('id, player_name, tm_player_id, tm_profile_url, current_agent_name, current_agent_company, birth_date, position, club_id, contract_until')
+    .select('id, player_name, tm_player_id, tm_profile_url, current_agent_name, current_agent_company, agent_url, agent_tm_id, agent_updated_at, pending_agent_removal, birth_date, position, club_id, contract_until')
     .eq('is_active', true)
     .eq('is_vereinslos', true)
     .order('last_scanned_at', { ascending: true, nullsFirst: true })
@@ -866,14 +912,19 @@ async function cleanupVereinslose(supabase: ReturnType<typeof createClient>, bat
       }
 
       const hasAgent = !!(agentInfo.agentName && agentInfo.agentName !== 'kein Beratereintrag')
+      const change = await recordVereinslosChange(supabase, player, agentInfo, now)
+      if (change === 'pending') continue
 
       await supabase.from('berater_players').update({
         is_vereinslos: false,
+        pending_agent_removal: null,
+        ...(change === 'changed' ? { agent_since: now } : {}),
         club_id: matchedClub.id,
         player_name: agentInfo.fullName || player.player_name,
         current_agent_name: agentInfo.agentName,
         current_agent_company: agentInfo.agentCompany,
         agent_url: agentInfo.agentUrl,
+        agent_tm_id: agentInfo.agentTmId,
         market_value: agentInfo.marketValue,
         contract_until: agentInfo.contractUntil || player.contract_until,
         position: agentInfo.position || player.position,
@@ -889,13 +940,18 @@ async function cleanupVereinslose(supabase: ReturnType<typeof createClient>, bat
 
     // Immer noch vereinslos — nur Berater-Info + Scan-Timestamp updaten
     const hasAgent = !!(agentInfo.agentName && agentInfo.agentName !== 'kein Beratereintrag')
+    const change = await recordVereinslosChange(supabase, player, agentInfo, now)
+    if (change === 'pending') continue
     await supabase.from('berater_players').update({
+      pending_agent_removal: null,
+      ...(change === 'changed' ? { agent_since: now } : {}),
       player_name: agentInfo.fullName || player.player_name,
       current_agent_name: agentInfo.agentName,
       current_agent_company: agentInfo.agentCompany,
       // Link immer zusammen mit dem Namen schreiben. Hier fehlte er bis 01.01.2027: Name neu, Link alt,
       // und der falsche Name wanderte über die Nummer im Link zu allen Spielern der alten Agentur.
       agent_url: agentInfo.agentUrl,
+      agent_tm_id: agentInfo.agentTmId,
         market_value: agentInfo.marketValue,
       contract_until: agentInfo.contractUntil || player.contract_until,
       position: agentInfo.position || player.position,
@@ -1183,6 +1239,7 @@ serve(async (req) => {
               current_agent_name: hidden.name,
               current_agent_company: hidden.company,
               agent_url: hidden.url,
+              agent_tm_id: hidden.id,
               has_agent: true,
               updated_at: new Date().toISOString(),
             }).eq('id', p.id)
