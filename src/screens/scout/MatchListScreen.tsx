@@ -118,6 +118,7 @@ import { RetroHeader } from '../../components/RetroHeader';
 import { TeamLogo, CompactMatchTeams } from '../../components/ClubLogo';
 import { PulseDot, ATTENDING_COLOR, OTHER_ATTENDING_COLOR } from '../../components/PulseDot';
 import { currentUserId } from '../../services/currentUser';
+import { loadTournaments } from '../../services/tournamentService';
 import { TableRow } from '../../components/table/TableRow';
 import { MatchNotesPanel } from '../../components/MatchNotesPanel';
 import { SAFE_BOTTOM } from '../../utils/safeArea';
@@ -196,7 +197,17 @@ interface Match {
   lng?: number | null;
   venueAddress?: string | null;
   markerColor?: string;
+  // Hallenturnier aus der Turnierliste (Tabelle tournaments): eine Zeile je Turnier
+  isTournament?: boolean;
+  tournamentLinks?: { plan: string | null; web: string | null; instagram: string | null };
+  nlz?: string[];
+  teams?: string[];
+  addressRough?: boolean;
+  cancelled?: boolean;
 }
+
+// Farbe für Hallenturniere: Retro-Blau (Datumsblock, Schild, Kartenpunkt)
+const TOURNAMENT_COLOR = RETRO.headerBg;
 
 interface Player {
   id: string;
@@ -804,7 +815,33 @@ export function MatchListScreen({ navigation, route }: any) {
 
   // Spiele "in der Umgebung" laden (geteilte KMH-Datenbank, bereits geocodiert)
   const fetchAreaGames = async () => {
-    const [{ leagues, clubs, games }, players] = await Promise.all([loadAreaData(), loadKmhPlayers()]);
+    const [{ leagues, clubs, games }, players, tournaments] = await Promise.all([loadAreaData(), loadKmhPlayers(), loadTournaments()]);
+    // Hallenturniere: eine Zeile je Turnier (Einzelspiele aus fussball.de kommen nicht mehr)
+    const tournamentItems: Match[] = tournaments.map((t) => ({
+      id: `area:turnier:${t.id}`,
+      datum: t.start_date,
+      datumEnde: t.end_date && t.end_date !== t.start_date ? t.end_date : null,
+      zeit: t.start_time || '',
+      mannschaft: t.age_groups.join(' · '),
+      spiel: t.name,
+      art: 'Hallenturnier',
+      ort: t.address || t.hall || null,
+      fussballDeUrl: t.plan_url || t.web_url || `turnier:${t.tournament_key}`,
+      isAreaGame: true,
+      isTournament: true,
+      tournamentLinks: { plan: t.plan_url, web: t.web_url, instagram: t.instagram_url },
+      nlz: t.nlz || [],
+      teams: t.teams || [],
+      addressRough: t.address_rough,
+      cancelled: t.status === 'abgesagt',
+      // Änderungsschild: bei Absage immer, sonst 3 Tage nach der Änderung
+      changeNote: t.status === 'abgesagt' || (t.changed_at && Date.now() - new Date(t.changed_at).getTime() < 3 * 86400000) ? t.change_note : null,
+      changeSeen: false,
+      lat: t.lat,
+      lng: t.lng,
+      venueAddress: t.address || t.hall || null,
+      markerColor: TOURNAMENT_COLOR,
+    }));
     const frauenTeams = buildKmhFrauenTeams(players);
     const leagueName = (key: string) => leagues.find((l) => l.league_key === key)?.name || '';
     const groupColor = (key: string) => {
@@ -847,8 +884,8 @@ export function MatchListScreen({ navigation, route }: any) {
           lng: g.lng ?? homeClub?.lng ?? null,
           venueAddress,
           markerColor: groupColor(g.league_key),
-        };
-      })
+        } as Match;
+      }).concat(tournamentItems)
     );
 
     // Fehlende Spiel-Adressen im Hintergrund von der fussball.de-Spielseite
@@ -1484,7 +1521,8 @@ export function MatchListScreen({ navigation, route }: any) {
       setAddingAreaGame(false);
       return;
     }
-    const [home, ...rest] = areaDetail.spiel.split(' - ');
+    // Turniername nicht in Heim/Gast zerlegen
+    const [home, ...rest] = areaDetail.isTournament ? [areaDetail.spiel] : areaDetail.spiel.split(' - ');
     // Duplikat-Schutz: gleiches Spiel existiert schon als eigenes? Über den fussball.de-Link, sonst
     // Teams + Datum + Altersklasse. Ohne Altersklasse galt U14 als Duplikat des U15-Spiels derselben
     // Vereine am selben Tag und ließ sich nicht hinzufügen (Dortmund - Leverkusen, Matti 2026-11-14).
@@ -1517,11 +1555,14 @@ export function MatchListScreen({ navigation, route }: any) {
       match_type: areaDetail.art || 'Punktspiel',
       location: areaDetail.ort || null,
       fussball_de_url: areaDetail.fussballDeUrl || null,
+      // Hallenturnier: mehrtägig + gilt sofort als "Ich bin dabei" (Art Hallenturnier
+      // wird in Meine Spiele sonst wie ein DFB-Termin ohne Zusage ausgeblendet)
+      ...(areaDetail.isTournament ? { match_date_end: areaDetail.datumEnde || null, attending: true } : {}),
     } as any);
     if (result.success) {
       await fetchMatches(); // eigene Liste aktualisieren (Umgebungs-Duplikat wird ausgeblendet)
       // Aufstellung direkt automatisch laden (falls fussball.de sie schon hat)
-      if (result.data) {
+      if (result.data && !areaDetail.isTournament) {
         void autoScrapeLineupIfEmpty(result.data.id, areaDetail.fussballDeUrl, areaDetail.spiel);
       }
     }
@@ -2862,32 +2903,33 @@ export function MatchListScreen({ navigation, route }: any) {
                     >
                       {/* Datum/Anstoßzeit-Block links (heute: grün statt gelb) */}
                       <View style={{
-                        width: 86, backgroundColor: isToday ? '#22c55e' : RETRO.yellow,
+                        // Hallenturnier: Retro-Blau mit weißer Schrift (auch am Turniertag)
+                        width: 86, backgroundColor: item.isTournament ? TOURNAMENT_COLOR : isToday ? '#22c55e' : RETRO.yellow,
                         alignItems: 'center', justifyContent: 'center',
                         paddingVertical: 8, paddingHorizontal: 4,
                         borderRightWidth: 1, borderRightColor: RETRO.rowBorder,
                         // Dunkelgrüner Strich = einer unserer Spieler spielt hier
                         borderLeftWidth: hasKmh ? 4 : 0, borderLeftColor: KMH_TAG.border,
                       }}>
-                        {item.source === 'dfb' && item.datumEnde && item.datumEnde !== item.datum ? (
-                          // Mehrtägiger DFB-Termin (Lehrgang/Turnier): Beginn / bis / Ende
+                        {(item.source === 'dfb' || item.isTournament) && item.datumEnde && item.datumEnde !== item.datum ? (
+                          // Mehrtägiger DFB-Termin oder Hallenturnier: Beginn / bis / Ende
                           <>
-                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: RETRO.text }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text }} numberOfLines={1}>
                               {formatDateGerman(item.datum, null)}
                             </Text>
-                            <Text style={{ fontSize: 10, fontFamily: MONO, color: RETRO.text, opacity: 0.75, marginTop: 1 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text, opacity: 0.75, marginTop: 1 }} numberOfLines={1}>
                               -
                             </Text>
-                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: RETRO.text, marginTop: 1 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text, marginTop: 1 }} numberOfLines={1}>
                               {formatDateGerman(item.datumEnde, null)}
                             </Text>
                           </>
                         ) : (
                           <>
-                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: RETRO.text, opacity: 0.75 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text, opacity: item.isTournament ? 0.9 : 0.75 }} numberOfLines={1}>
                               {isToday ? 'Heute' : formatDateGerman(item.datum, item.datumEnde)}
                             </Text>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: RETRO.text, marginTop: 1 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: item.isTournament ? '#ffffff' : RETRO.text, marginTop: 1 }} numberOfLines={1}>
                               {item.zeit || '–'}
                             </Text>
                           </>
@@ -2899,17 +2941,23 @@ export function MatchListScreen({ navigation, route }: any) {
                           flexDirection: 'row', alignItems: 'center', gap: 4,
                           
                         }}>
+                          {item.isTournament ? (
+                            <View style={{ backgroundColor: TOURNAMENT_COLOR, borderRadius: 2, paddingHorizontal: 5, paddingVertical: 1 }}>
+                              <Text style={{ fontSize: 9, fontWeight: '700', fontFamily: MONO, letterSpacing: 1.2, color: '#ffffff' }}>TURNIER</Text>
+                            </View>
+                          ) : null}
                           {item.mannschaft ? (
                             <Text style={{ fontSize: 10, color: RETRO.textMuted }}>{item.mannschaft}</Text>
                           ) : null}
-                          {item.art ? (
+                          {item.art && !item.isTournament ? (
                             <Text style={{ fontSize: 10, color: RETRO.textMuted }}>{artLabel(item)}</Text>
                           ) : null}
                         </View>
                         {/* Kurzer Trennstrich */}
                         <View style={{ width: 28, height: 1, backgroundColor: 'rgba(198, 194, 186, 0.9)', marginTop: 3 }} />
                         {(() => {
-                          const [home, ...rest] = (item.spiel || '').split(' - ');
+                          // Turniernamen nicht als Heim/Gast trennen ("Gerd Schädlich - Gedenkturnier")
+                          const [home, ...rest] = item.isTournament ? [item.spiel || ''] : (item.spiel || '').split(' - ');
                           const away = rest.join(' - ');
                           // DFB-Event ohne Gegner (Lehrgang, Turnier, Camp): DFB-Wappen vor dem Titel; Ort nur im Modal
                           const isDfbEvent = !away && item.source === 'dfb';
@@ -2922,11 +2970,21 @@ export function MatchListScreen({ navigation, route }: any) {
                             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                               <View style={isMobile ? { flex: 1, minWidth: 0 } : { flexShrink: 1, minWidth: 0 }}>
                                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                                  <TeamLogo name={isDfbEvent ? 'Deutschland' : home} map={clubLogoMap} teamId={item.homeTeamId} />
-                                  <Text style={{ color: RETRO.text, fontSize: 13, fontWeight: '700', flexShrink: 1 }} numberOfLines={1}>
+                                  {item.isTournament ? (
+                                    <Ionicons name="trophy-outline" size={16} color={TOURNAMENT_COLOR} />
+                                  ) : (
+                                    <TeamLogo name={isDfbEvent ? 'Deutschland' : home} map={clubLogoMap} teamId={item.homeTeamId} />
+                                  )}
+                                  <Text style={[{ color: RETRO.text, fontSize: 13, fontWeight: '700', flexShrink: 1 }, item.cancelled && { textDecorationLine: 'line-through', opacity: 0.6 }]} numberOfLines={1}>
                                     {home}
                                   </Text>
                                 </View>
+                                {/* Turnier: NLZ aus 1./2. Liga (Ort steht nur im Fenster) */}
+                                {item.isTournament && item.nlz && item.nlz.length > 0 ? (
+                                  <Text style={{ fontSize: 11, color: RETRO.textMuted, marginTop: 2 }} numberOfLines={1}>
+                                    {`${item.nlz.length} NLZ: ${item.nlz.join(', ')}`}
+                                  </Text>
+                                ) : null}
                                 {away ? (
                                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
                                     <TeamLogo name={away} map={clubLogoMap} teamId={item.awayTeamId} />
@@ -2938,8 +2996,8 @@ export function MatchListScreen({ navigation, route }: any) {
                                 {/* Automatisch übernommene Änderung (verlegt / Gegner steht fest / abgesagt), bis das Spiel geöffnet wurde */}
                                 {item.changeNote && !item.changeSeen ? (
                                   <View style={{ flexDirection: 'row', marginTop: 4 }}>
-                                    <View style={{ backgroundColor: CHANGE_TAG.bg, borderRadius: 3, paddingHorizontal: 6, paddingVertical: 2, ...HARD_SHADOW }}>
-                                      <Text style={{ fontSize: 11, fontWeight: '600', color: CHANGE_TAG.text }} numberOfLines={1}>
+                                    <View style={{ backgroundColor: item.cancelled ? '#fde2e1' : CHANGE_TAG.bg, borderRadius: 3, paddingHorizontal: 6, paddingVertical: 2, ...HARD_SHADOW }}>
+                                      <Text style={{ fontSize: 11, fontWeight: '600', color: item.cancelled ? '#9b1c1c' : CHANGE_TAG.text }} numberOfLines={1}>
                                         {item.changeNote}
                                       </Text>
                                     </View>
@@ -3339,7 +3397,7 @@ export function MatchListScreen({ navigation, route }: any) {
                   {isMobile ? (
                     <>
                       {/* Mobil: fussball.de-Icon links, Begegnung mittig, ✕ rechts */}
-                      {areaDetail.fussballDeUrl ? (
+                      {areaDetail.fussballDeUrl && !areaDetail.isTournament ? (
                         <TouchableOpacity
                           onPress={() => {
                             if (Platform.OS === 'web') window.open(areaDetail.fussballDeUrl as string, '_blank');
@@ -3354,16 +3412,20 @@ export function MatchListScreen({ navigation, route }: any) {
                         </TouchableOpacity>
                       ) : <View style={{ width: 20 }} />}
                       <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', justifyContent: 'center' }}>
+                        {areaDetail.isTournament ? (
+                          <Text style={{ fontSize: 14, fontWeight: '700', color: RETRO.text, textAlign: 'center' }} numberOfLines={2}>{areaDetail.spiel}</Text>
+                        ) : (
                         <CompactMatchTeams matchName={(areaDetail.source === 'dfb' ? areaDetail.spiel : canonicalSpiel(clubLogoMap, areaDetail.spiel))} size={24} textStyle={{ fontSize: 14, fontWeight: '700', color: RETRO.text }} sepStyle={{ fontSize: 14, fontWeight: '700', color: RETRO.text }} />
+                        )}
                       </View>
                     </>
                   ) : (
                   <Text style={{ fontSize: 16, fontWeight: '700', color: RETRO.text, flex: 1 }} numberOfLines={2}>
                     {/* Titel wie in der Liste (einheitliche Vereinsnamen) */}
-                    {(areaDetail.source === 'dfb' ? areaDetail.spiel : canonicalSpiel(clubLogoMap, areaDetail.spiel))}
+                    {(areaDetail.source === 'dfb' || areaDetail.isTournament ? areaDetail.spiel : canonicalSpiel(clubLogoMap, areaDetail.spiel))}
                   </Text>
                   )}
-                  {areaDetail.fussballDeUrl && !isMobile ? (
+                  {areaDetail.fussballDeUrl && !areaDetail.isTournament && !isMobile ? (
                     <TouchableOpacity
                       onPress={() => {
                         if (Platform.OS === 'web') window.open(areaDetail.fussballDeUrl as string, '_blank');
@@ -3430,6 +3492,38 @@ export function MatchListScreen({ navigation, route }: any) {
                       </TouchableOpacity>
                     ))
                   : null}
+
+                {/* Hallenturnier: NLZ, Teilnehmer, Links und Karten */}
+                {areaDetail.isTournament ? (() => {
+                  const open = (url: string) => { if (Platform.OS === 'web') window.open(url, '_blank'); else Linking.openURL(url); };
+                  const q = encodeURIComponent(areaDetail.venueAddress || areaDetail.ort || areaDetail.spiel);
+                  const links: [string, string | null | undefined][] = [
+                    ['Turnierplan', areaDetail.tournamentLinks?.plan],
+                    ['Webseite', areaDetail.tournamentLinks?.web],
+                    ['Instagram', areaDetail.tournamentLinks?.instagram],
+                    ['Google Maps', `https://www.google.com/maps/search/?api=1&query=${q}`],
+                    ['Apple Maps', `https://maps.apple.com/?q=${q}`],
+                  ];
+                  return (
+                    <>
+                      {areaDetail.addressRough ? infoRow('Halle', 'noch nicht veröffentlicht') : null}
+                      {infoRow('NLZ', areaDetail.nlz && areaDetail.nlz.length ? (
+                        <Text style={{ fontSize: 13, fontWeight: '600', flex: 1, textAlign: 'right', color: RETRO.text }}>{areaDetail.nlz.join(', ')}</Text>
+                      ) : '—')}
+                      {infoRow('Teilnehmer', areaDetail.teams && areaDetail.teams.length ? (
+                        <Text style={{ fontSize: 12, flex: 1, textAlign: 'right', color: RETRO.text }}>{areaDetail.teams.join(', ')}</Text>
+                      ) : 'noch nicht veröffentlicht')}
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
+                        {links.filter(([, u]) => !!u).map(([label, u]) => (
+                          <TouchableOpacity key={label} onPress={() => open(u as string)}
+                            style={[RETRO_BTN, HARD_SHADOW, { paddingVertical: 5, paddingHorizontal: 10, minHeight: 24, alignItems: 'center', justifyContent: 'center' }]}>
+                            <Text style={{ fontSize: 11, fontWeight: '600', color: RETRO.text }}>{label}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </>
+                  );
+                })() : null}
 
                 {/* Zu Meine Spiele hinzufügen */}
                 <View style={{ borderTopWidth: 1, borderTopColor: RETRO.rowBorder, marginTop: 14, paddingTop: 12 }}>
