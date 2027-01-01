@@ -20,6 +20,7 @@ export interface Tournament {
   instagram_url: string | null;
   teams: string[];
   nlz: string[];
+  nlz_all: string[];
   status: 'aktiv' | 'abgesagt';
   change_note: string | null;
   changed_at: string | null;
@@ -30,7 +31,7 @@ export async function loadTournaments(): Promise<Tournament[]> {
   const today = new Date().toISOString().slice(0, 10);
   const { data, error } = await supabase
     .from('tournaments')
-    .select('id, tournament_key, name, age_groups, start_date, end_date, start_time, hall, address, address_rough, lat, lng, plan_url, web_url, instagram_url, teams, nlz, status, change_note, changed_at')
+    .select('id, tournament_key, name, age_groups, start_date, end_date, start_time, hall, address, address_rough, lat, lng, plan_url, web_url, instagram_url, teams, nlz, nlz_all, status, change_note, changed_at')
     .or(`end_date.gte.${today},and(end_date.is.null,start_date.gte.${today})`)
     .order('start_date')
     .limit(500);

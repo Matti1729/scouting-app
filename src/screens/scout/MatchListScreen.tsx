@@ -201,6 +201,7 @@ interface Match {
   isTournament?: boolean;
   tournamentLinks?: { plan: string | null; web: string | null; instagram: string | null };
   nlz?: string[];
+  nlzAll?: string[];
   teams?: string[];
   addressRough?: boolean;
   cancelled?: boolean;
@@ -689,6 +690,8 @@ export function MatchListScreen({ navigation, route }: any) {
   };
   // Detail-Modal für Umgebungs-Spiele (+ "Zu Meine Spiele hinzufügen")
   const [areaDetail, setAreaDetail] = useState<Match | null>(null);
+  const [teamsOpen, setTeamsOpen] = useState(false); // Turnier-Fenster: Teilnehmer aufgeklappt
+  useEffect(() => { setTeamsOpen(false); }, [areaDetail?.id]);
   // Änderungshinweis (sync-own-matches) gilt als gelesen, sobald das Spiel geöffnet wird;
   // im offenen Modal bleibt er sichtbar, in der Liste verschwindet er
   useEffect(() => {
@@ -841,6 +844,7 @@ export function MatchListScreen({ navigation, route }: any) {
       isTournament: true,
       tournamentLinks: { plan: t.plan_url, web: t.web_url, instagram: t.instagram_url },
       nlz: t.nlz || [],
+      nlzAll: t.nlz_all && t.nlz_all.length ? t.nlz_all : t.nlz || [],
       teams: t.teams || [],
       addressRough: t.address_rough,
       cancelled: t.status === 'abgesagt',
@@ -2428,7 +2432,8 @@ export function MatchListScreen({ navigation, route }: any) {
       : [...matches, ...areaMatches.filter((a) => !a.fussballDeUrl || !ownUrls.has(a.fussballDeUrl))];
     // Vereinsnamen vereinheitlichen (RB Leipzig = RasenBallsport Leipzig); Original für die Suche behalten
     const pool = rawPool.map((m) => {
-      const spiel = m.source === 'dfb' ? m.spiel : canonicalSpiel(clubLogoMap, m.spiel);
+      // Turniernamen nie vereinheitlichen (sonst wird "U15-Cup …" zu "-Cup …")
+      const spiel = m.source === 'dfb' || m.isTournament ? m.spiel : canonicalSpiel(clubLogoMap, m.spiel);
       return spiel === m.spiel ? m : { ...m, spiel, spielRaw: m.spiel };
     });
     const q = searchQuery.toLowerCase();
@@ -3404,6 +3409,16 @@ export function MatchListScreen({ navigation, route }: any) {
             ) : value}
           </View>
         );
+        // Turnier: Turnierplan (sonst Webseite) als Knopf neben „Zu Meine Spiele"
+        const planUrl = areaDetail.isTournament ? (areaDetail.tournamentLinks?.plan || areaDetail.tournamentLinks?.web || null) : null;
+        const planBtn = planUrl ? (
+          <TouchableOpacity
+            style={[RETRO_BTN, HARD_SHADOW, { paddingVertical: 5, paddingHorizontal: 10, minHeight: 24, alignItems: 'center', justifyContent: 'center', marginRight: 'auto' }]}
+            onPress={() => { if (Platform.OS === 'web') window.open(planUrl, '_blank'); else Linking.openURL(planUrl); }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: '600', color: RETRO.text }}>{areaDetail.tournamentLinks?.plan ? 'Turnierplan' : 'Webseite'}</Text>
+          </TouchableOpacity>
+        ) : null;
         return (
           <Modal visible transparent animationType="fade" onRequestClose={() => setAreaDetail(null)}>
             <Pressable
@@ -3518,42 +3533,37 @@ export function MatchListScreen({ navigation, route }: any) {
                     ))
                   : null}
 
-                {/* Hallenturnier: NLZ, Teilnehmer, Links und Karten */}
-                {areaDetail.isTournament ? (() => {
-                  const open = (url: string) => { if (Platform.OS === 'web') window.open(url, '_blank'); else Linking.openURL(url); };
-                  const q = encodeURIComponent(areaDetail.venueAddress || areaDetail.ort || areaDetail.spiel);
-                  const links: [string, string | null | undefined][] = [
-                    ['Turnierplan', areaDetail.tournamentLinks?.plan],
-                    ['Webseite', areaDetail.tournamentLinks?.web],
-                    ['Instagram', areaDetail.tournamentLinks?.instagram],
-                    ['Google Maps', `https://www.google.com/maps/search/?api=1&query=${q}`],
-                    ['Apple Maps', `https://maps.apple.com/?q=${q}`],
-                  ];
-                  return (
-                    <>
-                      {areaDetail.addressRough ? infoRow('Halle', 'noch nicht veröffentlicht') : null}
-                      {infoRow('NLZ', areaDetail.nlz && areaDetail.nlz.length ? (
-                        <Text style={{ fontSize: 13, fontWeight: '600', flex: 1, textAlign: 'right', color: RETRO.text }}>{areaDetail.nlz.join(', ')}</Text>
-                      ) : '—')}
-                      {infoRow('Teilnehmer', areaDetail.teams && areaDetail.teams.length ? (
-                        <Text style={{ fontSize: 12, flex: 1, textAlign: 'right', color: RETRO.text }}>{areaDetail.teams.join(', ')}</Text>
-                      ) : 'noch nicht veröffentlicht')}
-                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end', marginTop: 6 }}>
-                        {links.filter(([, u]) => !!u).map(([label, u]) => (
-                          <TouchableOpacity key={label} onPress={() => open(u as string)}
-                            style={[RETRO_BTN, HARD_SHADOW, { paddingVertical: 5, paddingHorizontal: 10, minHeight: 24, alignItems: 'center', justifyContent: 'center' }]}>
-                            <Text style={{ fontSize: 11, fontWeight: '600', color: RETRO.text }}>{label}</Text>
+                {/* Hallenturnier: alle NLZ, Teilnehmer zum Aufklappen (Links als Knopf unten) */}
+                {areaDetail.isTournament ? (
+                  <>
+                    {areaDetail.addressRough ? infoRow('Halle', 'noch nicht veröffentlicht') : null}
+                    {infoRow('NLZ', areaDetail.nlzAll && areaDetail.nlzAll.length ? (
+                      <Text style={{ fontSize: 13, fontWeight: '600', flex: 1, textAlign: 'right', color: RETRO.text }}>{areaDetail.nlzAll.join(', ')}</Text>
+                    ) : '—')}
+                    {areaDetail.teams && areaDetail.teams.length ? (
+                      <>
+                        {infoRow('Teilnehmer', (
+                          <TouchableOpacity style={{ flex: 1 }} onPress={() => setTeamsOpen((v) => !v)} hitSlop={6}>
+                            <Text style={{ fontSize: 13, fontWeight: '600', textAlign: 'right', color: '#2563eb' }}>
+                              {`${areaDetail.teams.length} Mannschaften ${teamsOpen ? '▴' : '▾'}`}
+                            </Text>
                           </TouchableOpacity>
                         ))}
-                      </View>
-                    </>
-                  );
-                })() : null}
+                        {teamsOpen ? (
+                          <Text style={{ fontSize: 12, color: RETRO.text, textAlign: 'right', paddingHorizontal: 4, marginBottom: 6 }}>
+                            {areaDetail.teams.join(' · ')}
+                          </Text>
+                        ) : null}
+                      </>
+                    ) : infoRow('Teilnehmer', 'noch nicht veröffentlicht')}
+                  </>
+                ) : null}
 
                 {/* Zu Meine Spiele hinzufügen */}
                 <View style={{ borderTopWidth: 1, borderTopColor: RETRO.rowBorder, marginTop: 14, paddingTop: 12 }}>
                   {added ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {planBtn}
                       {ownMatch && ownMatch.source === 'dfb' && (
                         <TouchableOpacity
                           style={[RETRO_BTN, HARD_SHADOW, { paddingVertical: 5, paddingHorizontal: 10, minHeight: 24, alignItems: 'center', justifyContent: 'center', marginRight: 'auto' }]}
@@ -3638,6 +3648,7 @@ export function MatchListScreen({ navigation, route }: any) {
                     </View>
                   ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    {planBtn}
                     {isDfb && (
                       <TouchableOpacity
                           style={[RETRO_BTN, HARD_SHADOW, { paddingVertical: 5, paddingHorizontal: 10, minHeight: 24, alignItems: 'center', justifyContent: 'center', marginRight: 'auto' }]}
