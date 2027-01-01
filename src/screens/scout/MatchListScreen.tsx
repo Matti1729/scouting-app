@@ -2431,7 +2431,16 @@ export function MatchListScreen({ navigation, route }: any) {
       ? matches
       : [...matches, ...areaMatches.filter((a) => !a.fussballDeUrl || !ownUrls.has(a.fussballDeUrl))];
     // Vereinsnamen vereinheitlichen (RB Leipzig = RasenBallsport Leipzig); Original für die Suche behalten
-    const pool = rawPool.map((m) => {
+    // Zu „Meine Spiele" hinzugefügte Turniere: Turnierdaten (Punkt, Farbe, Links, Teilnehmer) übernehmen,
+    // sonst wird der violette Punkt zum normalen Junioren-Punkt und das Fenster zeigt keinen Turnierplan
+    const tournamentByUrl = new Map(areaMatches.filter((a) => a.isTournament && a.fussballDeUrl).map((a) => [a.fussballDeUrl as string, a]));
+    const pool = rawPool.map((m0) => {
+      const t = !m0.isAreaGame && m0.source !== 'dfb' && m0.fussballDeUrl ? tournamentByUrl.get(m0.fussballDeUrl) : undefined;
+      const m: Match = t ? {
+        ...m0, isTournament: true, tournamentLinks: t.tournamentLinks, nlz: t.nlz, nlzAll: t.nlzAll, teams: t.teams,
+        addressRough: t.addressRough, cancelled: t.cancelled, lat: m0.lat ?? t.lat, lng: m0.lng ?? t.lng,
+        markerColor: TOURNAMENT_COLOR, datumEnde: m0.datumEnde || t.datumEnde, ort: m0.ort || t.ort, venueAddress: m0.venueAddress || t.venueAddress,
+      } : m0;
       // Turniernamen nie vereinheitlichen (sonst wird "U15-Cup …" zu "-Cup …")
       const spiel = m.source === 'dfb' || m.isTournament ? m.spiel : canonicalSpiel(clubLogoMap, m.spiel);
       return spiel === m.spiel ? m : { ...m, spiel, spielRaw: m.spiel };
@@ -2493,9 +2502,8 @@ export function MatchListScreen({ navigation, route }: any) {
       return !!c && c.lat >= so && c.lat <= n && c.lng >= w && c.lng <= e;
     });
   }, [filteredMatches, viewActive, mapBounds, areaCoordsByUrl]);
-  const noPointCount = useMemo(() => viewActive ? filteredMatches.filter((m) => !(m.lat != null && m.lng != null) && !(m.fussballDeUrl && areaCoordsByUrl.get(m.fussballDeUrl))).length : 0, [viewActive, filteredMatches, areaCoordsByUrl]);
   const listCountLabel = viewActive
-    ? `${listMatches.length} im Kartenausschnitt${noPointCount ? `, ${noPointCount} ohne Kartenpunkt` : ''}`
+    ? `${listMatches.length} im Kartenausschnitt`
     : String(filteredMatches.length);
   // Zurück auf die erste Portion, wenn sich Filter/Tab/Sortierung ändern
   // (nicht bei jeder Neuberechnung der Liste, sonst springt sie beim Nachladen zurück)
