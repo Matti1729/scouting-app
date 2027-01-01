@@ -222,8 +222,10 @@ async function tmApi(path: string): Promise<any> {
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0) await sleep(attempt * 3000)
     try {
+      // Zeitlimit: antwortet die Schnittstelle nicht, bricht der Lauf sauber ab statt 150 s zu hängen (01.01.2027)
       const r = await fetch(`${TM_API}/${path}`, {
         headers: { 'User-Agent': getRandomUserAgent(), Accept: 'application/json' },
+        signal: AbortSignal.timeout(25000),
       })
       if (r.ok) {
         const j = await r.json()
