@@ -206,8 +206,9 @@ interface Match {
   cancelled?: boolean;
 }
 
-// Farbe für Hallenturniere: Retro-Blau (Datumsblock, Schild, Kartenpunkt)
-const TOURNAMENT_COLOR = RETRO.headerBg;
+// Farbe für Hallenturniere: Violett (Schild TURNIER, Pokal, Kartenpunkt), Matti 01.01.2027.
+// Datumsblock bleibt wie bei Spielen gelb bzw. am Tag grün.
+const TOURNAMENT_COLOR = '#6d28d9';
 
 interface Player {
   id: string;
@@ -2903,8 +2904,7 @@ export function MatchListScreen({ navigation, route }: any) {
                     >
                       {/* Datum/Anstoßzeit-Block links (heute: grün statt gelb) */}
                       <View style={{
-                        // Hallenturnier: Retro-Blau mit weißer Schrift (auch am Turniertag)
-                        width: 86, backgroundColor: item.isTournament ? TOURNAMENT_COLOR : isToday ? '#22c55e' : RETRO.yellow,
+                        width: 86, backgroundColor: isToday ? '#22c55e' : RETRO.yellow,
                         alignItems: 'center', justifyContent: 'center',
                         paddingVertical: 8, paddingHorizontal: 4,
                         borderRightWidth: 1, borderRightColor: RETRO.rowBorder,
@@ -2914,22 +2914,22 @@ export function MatchListScreen({ navigation, route }: any) {
                         {(item.source === 'dfb' || item.isTournament) && item.datumEnde && item.datumEnde !== item.datum ? (
                           // Mehrtägiger DFB-Termin oder Hallenturnier: Beginn / bis / Ende
                           <>
-                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: RETRO.text }} numberOfLines={1}>
                               {formatDateGerman(item.datum, null)}
                             </Text>
-                            <Text style={{ fontSize: 10, fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text, opacity: 0.75, marginTop: 1 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontFamily: MONO, color: RETRO.text, opacity: 0.75, marginTop: 1 }} numberOfLines={1}>
                               -
                             </Text>
-                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text, marginTop: 1 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: RETRO.text, marginTop: 1 }} numberOfLines={1}>
                               {formatDateGerman(item.datumEnde, null)}
                             </Text>
                           </>
                         ) : (
                           <>
-                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: item.isTournament ? '#ffffff' : RETRO.text, opacity: item.isTournament ? 0.9 : 0.75 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 10, fontWeight: '700', fontFamily: MONO, color: RETRO.text, opacity: 0.75 }} numberOfLines={1}>
                               {isToday ? 'Heute' : formatDateGerman(item.datum, item.datumEnde)}
                             </Text>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: item.isTournament ? '#ffffff' : RETRO.text, marginTop: 1 }} numberOfLines={1}>
+                            <Text style={{ fontSize: 14, fontWeight: '800', color: RETRO.text, marginTop: 1 }} numberOfLines={1}>
                               {item.zeit || '–'}
                             </Text>
                           </>
