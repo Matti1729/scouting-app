@@ -177,15 +177,13 @@ export function TopscorerView({
     const listed = Array.from(map.values())
       .map((e) => ({ ...e, games: e.gamesByLeague.size ? Array.from(e.gamesByLeague.values()).reduce((a, b) => a + b, 0) : null }))
       .filter((e) => (sort === 'goals' ? e.inGoals : sort === 'assists' ? e.inAssists : e.inGoals || e.inAssists));
-    // Top 25 je angezeigter Liga (Matti 2027-01-02): Die Nachwuchsligen bestehen aus 8 bis 9 Gruppen mit je
-    // eigener Top-25-Liste, zusammengelegt waren das über 350 Spieler. Gleichstand auf Platz 25 bleibt drin.
-    const cutByKey = new Map<string, number>();
-    for (const key of new Set(listed.flatMap((e) => e.leagues))) {
-      const vals = listed.filter((e) => e.leagues.includes(key)).map(value).sort((a, b) => b - a);
-      cutByKey.set(key, vals[Math.min(TOP_N, vals.length) - 1] ?? 0);
-    }
+    // Top 25 der angezeigten Auswahl (Matti 2027-01-02): egal ob eine Liga, mehrere oder alle Wettbewerbe,
+    // es bleiben die 25 Besten. Gleichstand auf Platz 25 bleibt drin. (Die Daten kommen als Top 25 je
+    // Transfermarkt-Gruppe, zusammengelegt waren das mehrere hundert Spieler.)
+    const vals = listed.map(value).sort((a, b) => b - a);
+    const cutAll = vals[Math.min(TOP_N, vals.length) - 1] ?? 0;
     return listed
-      .filter((e) => e.leagues.some((k) => value(e) >= (cutByKey.get(k) ?? 0)))
+      .filter((e) => value(e) >= cutAll)
       .sort((a, b) => value(b) - value(a) || (b.goals ?? 0) + (b.assists ?? 0) - ((a.goals ?? 0) + (a.assists ?? 0)) || a.player_name.localeCompare(b.player_name));
   }, [rows, leagueFilter, sort]);
 
@@ -267,17 +265,17 @@ export function TopscorerView({
             const main = sort === 'goals' ? e.goals : sort === 'assists' ? e.assists : (e.goals ?? 0) + (e.assists ?? 0);
             const extra = sort === 'goals' ? (e.assists != null ? `${e.assists} Vorl.` : null) : sort === 'assists' ? (e.goals != null ? `${e.goals} Tore` : null) : null;
             return (
-              <View key={e.tm_player_id} style={s.card}>
+              <TouchableOpacity key={e.tm_player_id} style={s.card} activeOpacity={0.7} onPress={() => onOpenPlayer(e.tm_player_id, e.player_name)}>
                 <View style={s.cardLeft}>
                   <Text style={s.cardBig}>{num(main)}</Text>
                   <Text style={s.cardLbl}>{sortLabel}</Text>
                 </View>
                 <View style={s.cardRight}>
-                  <TouchableOpacity onPress={() => onOpenPlayer(e.tm_player_id, e.player_name)} activeOpacity={0.7} style={s.nameRow}>
+                  <View style={s.nameRow}>
                     {nameText(e, true)}
                     {!!ageOnly(e.birth_date) && <Text style={s.ageMeta}>{`(${ageOnly(e.birth_date)})`}</Text>}
                     <View style={{ marginLeft: 'auto' }}>{potBadge(e)}</View>
-                  </TouchableOpacity>
+                  </View>
                   {!!e.position && <Text style={s.meta} numberOfLines={1}>{POSITION_FULL[e.position] || e.position}</Text>}
                   <Text style={s.club} numberOfLines={1}>
                     {[e.club_name, e.leagues.map(leagueLabel).join(' / ')].filter(Boolean).join(' · ')}
@@ -290,7 +288,7 @@ export function TopscorerView({
                     ].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
             );
           })}
         </ScrollView>
@@ -337,14 +335,13 @@ export function TopscorerView({
               columnOrder={table.columnOrder}
               getColumnWidth={table.getColumnWidth}
               style={s.tr}
+              onPress={() => onOpenPlayer(e.tm_player_id, e.player_name)}
               renderCell={(key) => {
                 switch (key) {
                   case 'rank': return <Text style={s.rank}>{i + 1}</Text>;
                   case 'name':
                     return (
-                      <TouchableOpacity style={s.full} onPress={() => onOpenPlayer(e.tm_player_id, e.player_name)} activeOpacity={0.7}>
-                        {nameText(e)}
-                      </TouchableOpacity>
+                      <View style={s.full}>{nameText(e)}</View>
                     );
                   case 'alter': return <Text style={s.cell} numberOfLines={1}>{alterLabel(e.birth_date)}</Text>;
                   case 'pos': return <Text style={s.cell} numberOfLines={1}>{e.position || '–'}</Text>;
@@ -372,7 +369,7 @@ export function TopscorerView({
             />
           ))}
         </ScrollView>
-        <Text style={s.foot}>Tore: die 25 besten Torschützen jeder Liga, Vorlagen: die 25 besten Vorlagengeber, bei Gleichstand auf Platz 25 auch mehr. Klick auf den Namen öffnet das Spielerprofil.</Text>
+        <Text style={s.foot}>Die 25 Besten der gewählten Wettbewerbe, bei Gleichstand auf Platz 25 auch mehr. Klick auf die Zeile öffnet das Spielerprofil.</Text>
       </View>
     </View>
   );
