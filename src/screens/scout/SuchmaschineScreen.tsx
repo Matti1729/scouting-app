@@ -16,7 +16,7 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import { useNavigation, useFocusEffect, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import {
@@ -1107,7 +1107,9 @@ export function SuchmaschineScreen() {
   // Reiter: Suche oder Topscorer-Liste (Matti 2026-11-13)
   // Stand der Topscorer-Daten steht im gelben Kopf, auch auf dem Handy (Matti 2026-11-14)
   const [topscorerStand, setTopscorerStand] = useState<string | null>(null);
-  const [mainTab, setMainTab] = useState<'suche' | 'topscorer'>('suche');
+  // Seit 2027-01-02 ohne Reiter: Topscorer öffnet sich über die eigene Kachel im Dashboard (mode 'topscorer')
+  const route = useRoute<any>();
+  const mainTab: 'suche' | 'topscorer' = route.params?.mode === 'topscorer' ? 'topscorer' : 'suche';
   // Nach Schließen der Spielbewertung zurück ins Spielerprofil
   const returnToPlayerRef = useRef<StipendiumSearchPlayer | null>(null);
   useFocusEffect(
@@ -1968,29 +1970,10 @@ export function SuchmaschineScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: RETRO.page }]}>
       {/* Header (gelber Titelbalken wie im Dashboard) */}
       <RetroHeader
-        title="Suchmaschine"
+        title={mainTab === 'topscorer' ? 'Topscorer' : 'Suchmaschine'}
         subtitle={mainTab === 'topscorer' ? `Tore und Vorlagen pro Liga${topscorerStand ? ` · Stand ${topscorerStand}` : ''}` : 'Spielerdatenbank durchsuchen'}
         subtitleMobile={mainTab === 'topscorer' && topscorerStand ? `Stand ${topscorerStand}` : undefined}
         onBack={() => navigation.goBack()}
-        tabs={[{ key: 'suche', label: 'Suche' }, { key: 'topscorer', label: 'Topscorer' }]}
-        activeTab={mainTab}
-        onTabChange={(k) => setMainTab(k as 'suche' | 'topscorer')}
-        right={isMobile ? undefined : (
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            {(['suche', 'topscorer'] as const).map((k) => (
-              <TouchableOpacity
-                key={k}
-                onPress={() => setMainTab(k)}
-                style={[styles.headerTab, HARD_SHADOW, mainTab === k && styles.headerTabActive]}
-                activeOpacity={0.7}
-              >
-                <Text style={[styles.headerTabText, mainTab === k && styles.headerTabTextActive]}>
-                  {k === 'suche' ? 'Suche' : 'Topscorer'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
       />
 
       {mainTab === 'topscorer' ? (

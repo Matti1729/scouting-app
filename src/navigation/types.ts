@@ -19,5 +19,5 @@ export type RootStackParamList = {
   };
   Watchlist: { tab?: 'watchlist' | 'ziel' | 'beobachtet' | 'scouts' } | undefined;
   Sportstipendium: undefined;
-  Suchmaschine: undefined;
+  Suchmaschine: { mode?: 'topscorer' } | undefined; // mode topscorer = Topscorer-Liste (Kachel im Dashboard)
 };

@@ -501,7 +501,9 @@ export function DashboardScreen() {
             // Mobil ohne Zusatzzeile, damit alle vier Kacheln gleich hoch sind
             beraterStats && !isMobile ? `${beraterStats.playersWithoutAgent} Spieler ohne Berater` : undefined
           )}
-          {!isScout && statCard('SPORTSTIPENDIUM', String(stipendiumCount), 'Kandidaten im Prozess', 'ÖFFNEN', () => navigation.navigate('Sportstipendium'))}
+          {/* Sportstipendium vorerst ausgeblendet, nicht verworfen (Matti 2027-01-02). Zum Wiedereinblenden:
+              statCard('SPORTSTIPENDIUM', String(stipendiumCount), 'Kandidaten im Prozess', 'ÖFFNEN', () => navigation.navigate('Sportstipendium')) */}
+          {!isScout && statCard('TOPSCORER', '25', 'Top 25 je Liga: Tore und Vorlagen', 'TOPSCORER', () => navigation.navigate('Suchmaschine', { mode: 'topscorer' }))}
         </View>
 
         {/* Untere Reihe: Heute + Zielspieler (mobil: Zielspieler ZUERST) */}
