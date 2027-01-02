@@ -53,7 +53,15 @@ async function loadAllAreaGames(today: string): Promise<{ data: AreaGame[] | nul
     all.push(...((data as AreaGame[]) || []));
     if (!data || data.length < 1000) break;
   }
-  return { data: all, error: null };
+  return { data: all.filter(g => !isTournamentGame(g)), error: null };
+}
+
+// Einzelspiele von Turnieren nicht zeigen: Turniere stehen als eine Zeile aus der Tabelle tournaments
+// in der Liste (Matti 01.01.2027). In area_games bleiben sie stehen, weil die KMH-Spieltage
+// (sync-kmh-games) sie für unsere Mannschaften wieder einträgt. Hallenspiele sind auf fussball.de
+// teils als Freundschaftsspiel geführt, deshalb zählt auch der Spielort „Halle, …“.
+export function isTournamentGame(g: { wettbewerb: string | null; venue: string | null }): boolean {
+  return /turnier/i.test(g.wettbewerb || '') || /^\s*Halle\s*,/i.test(g.venue || '');
 }
 
 /** Aktivierte Ligen, Vereine (für Spielstätten-Fallback) + anstehende Spiele laden */
