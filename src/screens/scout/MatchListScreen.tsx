@@ -2455,9 +2455,9 @@ export function MatchListScreen({ navigation, route }: any) {
         // Vereins-Basis vergleichen (Wortanfang): "Rasenballsport" → "rb" findet "RB Leipzig"
         (qBase.length > 0 && (` ${clubBase(match.spiel)} `).includes(` ${qBase}`)) ||
         match.mannschaft.toLowerCase().includes(q) ||
-        // Spielort bewusst nicht durchsuchen: "Köln" fand sonst Leverkusen (Kurtekotten, 51061 Köln), Matti 2026-11-12
-        // Ausnahme Hallenturniere: kein Vereinsname, also auch über den Ort finden ("Lübbecke" → Freeway Cup), Matti 2027-01-02
-        (!!match.isTournament && !!match.ort && match.ort.toLowerCase().includes(q)) ||
+        // Spielort wird wieder durchsucht (Matti 2027-01-02): "Lübbecke" findet den Freeway Cup; dass "Köln" auch
+        // Leverkusen findet (Kurtekotten, 51061 Köln), ist für Matti in Ordnung. Löst die Regel vom 2026-11-12 ab.
+        (!!match.ort && match.ort.toLowerCase().includes(q)) ||
         match.art.toLowerCase().includes(q);
 
       const matchesJahrgang =
