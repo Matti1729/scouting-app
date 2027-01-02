@@ -60,8 +60,14 @@ async function loadAllAreaGames(today: string): Promise<{ data: AreaGame[] | nul
 // in der Liste (Matti 01.01.2027). In area_games bleiben sie stehen, weil die KMH-Spieltage
 // (sync-kmh-games) sie für unsere Mannschaften wieder einträgt. Hallenspiele sind auf fussball.de
 // teils als Freundschaftsspiel geführt, deshalb zählt auch der Spielort „Halle, …“.
-export function isTournamentGame(g: { wettbewerb: string | null; venue: string | null }): boolean {
-  return /turnier/i.test(g.wettbewerb || '') || /^\s*Halle\s*,/i.test(g.venue || '');
+// Dazu Scheinspiele: fussball.de legt ein Turnier teils als Freundschaftsspiel gegen den Turniernamen an
+// („1. FC Magdeburg U15 - Pape-Cup Finaltag“). Klammerzusätze zählen nicht („Holstein Kiel U14 (Nord-Cup)“
+// ist eine Mannschaft in der Liga).
+const TOUR_NAME = /\b(cup|masters|turnier|hallenturnier|hallenfu(ß|ss)ball|hallencup|budenzauber|pokalturnier|leistungsvergleich)\b/i;
+const isTourName = (n: string | null | undefined) => TOUR_NAME.test((n || '').replace(/\([^)]*\)/g, ' '));
+export function isTournamentGame(g: { wettbewerb: string | null; venue: string | null; home_name?: string | null; away_name?: string | null }): boolean {
+  if (/turnier/i.test(g.wettbewerb || '') || /^\s*Halle\s*,/i.test(g.venue || '')) return true;
+  return /freundschaft/i.test(g.wettbewerb || '') && (isTourName(g.home_name) || isTourName(g.away_name));
 }
 
 /** Aktivierte Ligen, Vereine (für Spielstätten-Fallback) + anstehende Spiele laden */
