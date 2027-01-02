@@ -224,7 +224,8 @@ export function DashboardScreen() {
       .from('scouting_matches')
       .select('*', { count: 'exact', head: true })
       .eq('is_archived', false)
-      .or(`created_by.is.null,created_by.eq.${currentUserId()}`)
+      // Nur selbst angelegte Spiele, ohne die automatischen DFB-Termine (Matti 2027-01-02)
+      .eq('created_by', currentUserId())
       .then(({ count }) => setUpcomingMatches(count || 0));
 
     loadWatchlist().then(setWatchlist).catch(() => {});
