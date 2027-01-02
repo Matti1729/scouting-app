@@ -27,6 +27,7 @@ import { potentialColor } from '../utils/potentialColor';
  */
 
 type Sort = 'goals' | 'assists' | 'both';
+const TOP_N = 25;
 
 // Ligen für die Anzeige: U19- und U17-Gruppen (Vorrunde und Hauptrunde) laufen als eine
 // "U19 Nachwuchsliga" bzw. "U17 Nachwuchsliga" (Matti 2026-11-13, Name seit 2026-11-14), Tore der Saison werden addiert.
@@ -173,9 +174,18 @@ export function TopscorerView({
     }
     const value = (e: ScorerEntry) =>
       sort === 'goals' ? e.goals ?? -1 : sort === 'assists' ? e.assists ?? -1 : (e.goals ?? 0) + (e.assists ?? 0);
-    return Array.from(map.values())
+    const listed = Array.from(map.values())
       .map((e) => ({ ...e, games: e.gamesByLeague.size ? Array.from(e.gamesByLeague.values()).reduce((a, b) => a + b, 0) : null }))
-      .filter((e) => (sort === 'goals' ? e.inGoals : sort === 'assists' ? e.inAssists : e.inGoals || e.inAssists))
+      .filter((e) => (sort === 'goals' ? e.inGoals : sort === 'assists' ? e.inAssists : e.inGoals || e.inAssists));
+    // Top 25 je angezeigter Liga (Matti 2027-01-02): Die Nachwuchsligen bestehen aus 8 bis 9 Gruppen mit je
+    // eigener Top-25-Liste, zusammengelegt waren das über 350 Spieler. Gleichstand auf Platz 25 bleibt drin.
+    const cutByKey = new Map<string, number>();
+    for (const key of new Set(listed.flatMap((e) => e.leagues))) {
+      const vals = listed.filter((e) => e.leagues.includes(key)).map(value).sort((a, b) => b - a);
+      cutByKey.set(key, vals[Math.min(TOP_N, vals.length) - 1] ?? 0);
+    }
+    return listed
+      .filter((e) => e.leagues.some((k) => value(e) >= (cutByKey.get(k) ?? 0)))
       .sort((a, b) => value(b) - value(a) || (b.goals ?? 0) + (b.assists ?? 0) - ((a.goals ?? 0) + (a.assists ?? 0)) || a.player_name.localeCompare(b.player_name));
   }, [rows, leagueFilter, sort]);
 
